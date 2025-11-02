@@ -191,17 +191,93 @@ export class JobScraper {
     return jobs;
   }
 
+  async scrapeWorkday(config: ScraperConfig): Promise<InsertJob[]> {
+    const jobs: InsertJob[] = [];
+    
+    try {
+      await this.initialize();
+      if (!this.browser) return jobs;
+
+      const page = await this.browser.newPage();
+      
+      const companies = ['amazon', 'google', 'microsoft', 'apple', 'meta'];
+      const query = config.keywords[0] || 'DevOps Engineer';
+      
+      for (const company of companies.slice(0, 2)) {
+        try {
+          const url = `https://${company}.wd5.myworkdayjobs.com/en-US/${company}/jobs`;
+          
+          await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
+          await page.waitForTimeout(3000);
+
+          const searchBox = await page.$('input[data-automation-id="searchBox"]');
+          if (searchBox) {
+            await searchBox.type(query);
+            await page.keyboard.press('Enter');
+            await page.waitForTimeout(3000);
+          }
+
+          const jobCards = await page.$$('li[data-automation-id="compositeListItem"]');
+          
+          for (let i = 0; i < Math.min(jobCards.length, 5); i++) {
+            try {
+              const card = jobCards[i];
+              
+              const title = await card.$eval('a', el => el.textContent?.trim() || '').catch(() => '');
+              const location = await card.$eval('[data-automation-id*="location"]', el => el.textContent?.trim() || '').catch(() => '');
+              const jobLink = await card.$eval('a', el => el.getAttribute('href') || '').catch(() => '');
+
+              if (title) {
+                const externalId = `workday-${company}-${Date.now()}-${i}`;
+                const matchScore = this.calculateMatchScore({ title }, config.keywords);
+
+                jobs.push({
+                  externalId,
+                  title,
+                  company: company.charAt(0).toUpperCase() + company.slice(1),
+                  location: location || 'Not specified',
+                  salary: undefined,
+                  jobType: 'Full-time',
+                  description: undefined,
+                  requirements: undefined,
+                  tags: config.keywords.filter(k => title.toLowerCase().includes(k.toLowerCase())),
+                  platform: 'Workday',
+                  url: jobLink ? `https://${company}.wd5.myworkdayjobs.com${jobLink}` : '',
+                  matchScore,
+                  postedDate: new Date(),
+                  scrapedAt: new Date(),
+                });
+              }
+            } catch (error) {
+              console.error(`Error parsing Workday job from ${company}:`, error);
+            }
+          }
+        } catch (error) {
+          console.error(`Error scraping Workday for ${company}:`, error);
+        }
+      }
+
+      await page.close();
+    } catch (error) {
+      console.error('Error scraping Workday:', error);
+    }
+
+    return jobs;
+  }
+
   async scrapeAllPlatforms(config: ScraperConfig): Promise<{ platform: string; jobs: InsertJob[] }[]> {
     const results = await Promise.allSettled([
       this.scrapeIndeed(config),
       this.scrapeLinkedIn(config),
       this.scrapeGreenhouseJobs(config),
+      this.scrapeWorkday(config),
     ]);
 
     const scraped = [
       { platform: 'Indeed', jobs: results[0].status === 'fulfilled' ? results[0].value : [] },
       { platform: 'LinkedIn', jobs: results[1].status === 'fulfilled' ? results[1].value : [] },
       { platform: 'Greenhouse', jobs: results[2].status === 'fulfilled' ? results[2].value : [] },
+      { platform: 'Workday', jobs: results[3].status === 'fulfilled' ? results[3].value : [] },
     ];
 
     await this.close();
