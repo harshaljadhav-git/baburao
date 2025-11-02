@@ -1,20 +1,18 @@
-import { GoogleGenerativeAI } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import type { UserProfile, Job } from '@shared/schema';
 
 export class GeminiService {
-  private genai: GoogleGenerativeAI | null = null;
-  private model: any = null;
+  private ai: GoogleGenAI | null = null;
 
   initialize(apiKey: string) {
     if (!apiKey) {
       throw new Error('Gemini API key is required');
     }
-    this.genai = new GoogleGenerativeAI(apiKey);
-    this.model = this.genai.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
+    this.ai = new GoogleGenAI({ apiKey });
   }
 
   async generateCoverLetter(profile: UserProfile, job: Job): Promise<string> {
-    if (!this.model) {
+    if (!this.ai) {
       throw new Error('Gemini service not initialized');
     }
 
@@ -46,13 +44,16 @@ Write a compelling, professional cover letter that:
 
 Return only the cover letter text, no additional commentary.`;
 
-    const result = await this.model.generateContent(prompt);
-    const response = result.response;
-    return response.text();
+    const response = await this.ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+    });
+
+    return response.text || '';
   }
 
   async customizeResumeSummary(profile: UserProfile, job: Job): Promise<string> {
-    if (!this.model) {
+    if (!this.ai) {
       throw new Error('Gemini service not initialized');
     }
 
@@ -76,13 +77,16 @@ Create a customized 2-3 sentence professional summary that:
 
 Return only the customized summary, no additional commentary.`;
 
-    const result = await this.model.generateContent(prompt);
-    const response = result.response;
-    return response.text();
+    const response = await this.ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+    });
+
+    return response.text || '';
   }
 
   async analyzeJobMatch(profile: UserProfile, job: Job): Promise<{ score: number; strengths: string[]; gaps: string[] }> {
-    if (!this.model) {
+    if (!this.ai) {
       throw new Error('Gemini service not initialized');
     }
 
@@ -108,9 +112,12 @@ Provide a JSON response with:
 
 Return only valid JSON, no markdown formatting or additional text.`;
 
-    const result = await this.model.generateContent(prompt);
-    const response = result.response;
-    const text = response.text().replace(/```json\n?|\n?```/g, '').trim();
+    const response = await this.ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+    });
+
+    const text = (response.text || '').replace(/```json\n?|\n?```/g, '').trim();
     
     try {
       return JSON.parse(text);
@@ -121,7 +128,7 @@ Return only valid JSON, no markdown formatting or additional text.`;
   }
 
   async generateApplicationAnswers(questions: string[], profile: UserProfile, job: Job): Promise<Record<string, string>> {
-    if (!this.model) {
+    if (!this.ai) {
       throw new Error('Gemini service not initialized');
     }
 
@@ -151,9 +158,12 @@ Provide answers in JSON format:
 
 Keep answers concise, professional, and truthful based on the profile. Return only valid JSON.`;
 
-    const result = await this.model.generateContent(prompt);
-    const response = result.response;
-    const text = response.text().replace(/```json\n?|\n?```/g, '').trim();
+    const response = await this.ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+    });
+
+    const text = (response.text || '').replace(/```json\n?|\n?```/g, '').trim();
     
     try {
       return JSON.parse(text);
